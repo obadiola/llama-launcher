@@ -29,23 +29,6 @@ var ownKeys = map[string]bool{
 	"api-key":  true,
 }
 
-// shortKeys — clave corta de config.json → nombre largo del argumento de llama.cpp.
-// Ambas formas son válidas en el INI; se normaliza a la larga (formato canónico).
-var shortKeys = map[string]string{
-	"c":   "ctx-size",
-	"ngl": "n-gpu-layers",
-	"fa":  "flash-attn",
-	"t":   "threads",
-	"tb":  "threads-batch",
-	"b":   "batch-size",
-	"ub":  "ubatch-size",
-	"n":   "n-predict",
-	"np":  "parallel",
-	"ctk": "cache-type-k",
-	"ctv": "cache-type-v",
-	"s":   "seed",
-}
-
 // Path — ruta del preset.ini: dentro del directorio de modelos.
 func Path(modelsDirAbs string) string {
 	return filepath.Join(modelsDirAbs, FileName)
@@ -153,14 +136,11 @@ func sortedProfileKeys(p config.Profile) []string {
 	return keys
 }
 
-// iniKey — clave de config.json → clave INI (argumento de llama.cpp sin guiones):
-// corta conocida → nombre largo; clave con guiones → sin guiones iniciales; resto tal cual.
+// iniKey — clave de config.json → clave INI (argumento de llama.cpp sin guiones). Delega en
+// config.LongFlag (tabla única en config.flagAliases): alias corto → nombre largo canónico
+// (c → ctx-size, ngl → n-gpu-layers…) y sin guiones iniciales; el resto tal cual.
 func iniKey(key string) string {
-	k := strings.TrimLeft(key, "-")
-	if long, ok := shortKeys[k]; ok {
-		return long
-	}
-	return k
+	return config.LongFlag(key)
 }
 
 // resolveModelPath — wrapper de config.ResolveModelPath con separadores "/", que llama.cpp acepta

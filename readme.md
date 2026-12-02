@@ -187,13 +187,17 @@ Es la única configuración de la app y vive junto al ejecutable.
 |---|---|---|---|
 | `modelsDir` | string | `"models"` | Carpeta de modelos. Si es relativa, se resuelve respecto al ejecutable. |
 | `serverBin` | string | `"llama-server"` | Ejecutable de llama.cpp: ruta absoluta, relativa al ejecutable o nombre en el `PATH`. En Windows, fallback automático a `llama-server.exe`. |
-| `defaults` | objeto | ver abajo | Valores que hereda cada modelo **nuevo** al escanear. |
+| `defaults` | objeto | ver abajo | Valores que hereda cada modelo **nuevo** al escanear; `[U]` también rellena con ellos las claves que falten en los perfiles existentes. |
 | `profiles` | array | `[]` | Lista de perfiles (objetos de esquema abierto). |
 
-### `defaults` — valores de los modelos nuevos
+### `defaults` — valores heredados por los modelos
 
 `defaults` es una **plantilla**: cuando `[U]` añade un modelo sin JSON compañero, el perfil se crea copiando
 `defaults` y añadiendo `alias`, `file` y `disabled: false`.
+
+Además, `[U]` **completa** cada perfil (también los creados desde un JSON compañero) con las claves de
+`defaults` que le falten: nunca sobrescribe un valor propio y no añade una clave corta si el perfil ya usa su
+forma larga (`c` ↔ `ctx-size`, `ngl` ↔ `n-gpu-layers`, `fa` ↔ `flash-attn`…), para no enviar el mismo flag dos veces.
 
 - Se puede editar a mano: cualquier clave (`c`, `port`, `temp`, `jinja`, `n-gpu-layers`…) se traduce a flags
   igual que en un perfil.
@@ -202,7 +206,8 @@ Es la única configuración de la app y vive junto al ejecutable.
 - `api-key` se rellena con un **UUID v4** generado con `crypto/rand`; se envía como `--api-key <uuid>`.
   Se genera una sola vez y queda guardado, así que todos los modelos nuevos heredan ese mismo valor
   (cámbialo a mano si quieres otro por modelo).
-- Los perfiles ya existentes **no** se tocan: `defaults` solo afecta a los modelos añadidos después.
+- Un perfil ya existente **solo recibe las claves que le faltan**: nunca se sobrescribe un valor definido.
+  Si quieres que un `default` nuevo se aplique a un perfil, edítalo a mano o borra esa clave del perfil.
 
 ### Perfiles
 
@@ -216,6 +221,9 @@ Cada perfil es un objeto JSON. La app reconoce estas claves:
 | `host` | Se usa para mostrar `(host:puerto)` en el menú (por defecto `127.0.0.1`); además se envía como `--host`. |
 | `port` | Se usa para mostrar `(host:puerto)` en el menú; además se envía como `--port`. Acepta número o string. |
 | cualquier otra | Se traduce a un flag de `llama-server` (ver abajo). |
+
+El orden de `profiles` lo impone `[U]`: quedan **alfabéticos por `alias`** (sin distinguir mayúsculas).
+Si los reordenas a mano en `config.json`, el menú respeta ese orden ([R] solo relee) hasta el siguiente `[U]`.
 
 ### Traducción de un perfil a argumentos
 
@@ -273,7 +281,8 @@ $ C:/AI/llama.cpp/motor/llama-server.exe -m C:/AI/llama.cpp/models/gemma-4-E4B-i
 
 1. Recorre `modelsDir` **recursivamente**.
 2. Considera archivos `.gguf` (extensión insensible a mayúsculas).
-3. Ignora los `mmproj-*.gguf`: son el parámetro `--mmproj` de un modelo, no modelos IA.
+3. Ignora los `.gguf` cuyo **nombre contenga `mmproj`** (`mmproj-*.gguf`, `*-mmproj.gguf`, `mmproj.gguf`…):
+   son el parámetro `--mmproj` de un modelo, no modelos IA.
 4. **Marca `disabled: true`** en los perfiles cuyo `file` ya no está en el escaneo (modelo borrado o renombrado):
    desaparecen del menú pero **siguen en el JSON**. Nunca reactiva un perfil deshabilitado a mano.
 5. Añade solo los modelos cuyo `file` no esté ya en ningún perfil (incluidos los `disabled`). La comparación
@@ -282,7 +291,12 @@ $ C:/AI/llama.cpp/motor/llama-server.exe -m C:/AI/llama.cpp/models/gemma-4-E4B-i
    - válido → crea perfiles con sus parámetros;
    - ausente → perfil con los valores de `defaults`, en silencio;
    - inválido → warning por `stderr` + perfil con los valores de `defaults`.
-7. Guarda `config.json` (indentación de 2 espacios; las claves de los mapas se escriben en orden alfabético).
+7. **Completa con `defaults`** todos los perfiles (los nuevos y los ya guardados): añade solo las claves que
+   falten, sin sobrescribir y sin duplicar alias (`c` ↔ `ctx-size`, `ngl` ↔ `n-gpu-layers`, `fa` ↔ `flash-attn`…).
+8. **Ordena los perfiles alfabéticamente por `alias`** (sin distinguir mayúsculas; a igualdad de alias, por
+   `file`, y sin romper el orden original de los alias repetidos): ese es el orden del menú, del `preset.ini`
+   y del propio `config.json`.
+9. Guarda `config.json` (indentación de 2 espacios; las claves de los mapas se escriben en orden alfabético).
    **Nunca borra perfiles.**
 
 ### Refrescar memoria con datos de config (`[R]`)
@@ -318,6 +332,8 @@ Reglas:
 
 - `file` se **sobrescribe siempre** con la ruta relativa del `.gguf` (no hace falta ponerlo).
 - El resto de claves es libre; se traducen a flags igual que en `config.json`.
+- Las claves que el JSON **no** defina se rellenan con `defaults` (`api-key`, `host`, `port`, `c`, `t`…),
+  respetando las que ya existan en forma corta o larga (`ctx-size` bloquea `c`, `n-gpu-layers` bloquea `ngl`…).
 - Solo se usa cuando ese `.gguf` todavía no está referenciado en `profiles`.
 
 ### Perfil nuevo (hereda `defaults`)
@@ -410,5 +426,5 @@ La versión que muestra la cabecera (`llama-launcher v1.1.1`) se define en `inte
 | `Opción no válida.` | Entrada no numérica o número fuera del rango de perfiles habilitados. |
 | El menú muestra `host:puerto` con `:0` | El perfil no tiene `port` o no es numérico. |
 | `No se pudo refrescar la configuración: ...` | `config.json` inválido o desaparecido al pulsar `[R]`; corrige el JSON y vuelve a pulsar `[R]`. |
-| Un modelo no aparece en el menú | Está `disabled` (a mano o porque `[U]` no encontró su `.gguf`), su `file` ya existe en otro perfil, o es un `mmproj-*` (no se lista). |
+| Un modelo no aparece en el menú | Está `disabled` (a mano o porque `[U]` no encontró su `.gguf`), su `file` ya existe en otro perfil, o su nombre contiene `mmproj` (es un proyector `--mmproj`: no se lista). |
 | El modelo arranca y muere al instante | Flags inválidos para tu versión de `llama-server`: lee su error antes de que se repinte el menú. |
